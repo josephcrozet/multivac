@@ -1,10 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Curriculum } from '../src/database.js';
-import { runInterview } from './helpers.js';
+import { openTestDatabase, finishLesson, runInterview } from './helpers.js';
 
 const LESSON_NAMES = ['The Java Platform', 'Your First Program', 'Variables and Data Types', 'Operators and Expressions'];
 
@@ -26,25 +23,13 @@ const curriculum: Curriculum = {
 };
 
 test('chapter progress view', async (t) => {
-  const tmpDir = mkdtempSync(join(tmpdir(), 'multivac-progress-test-'));
-  process.env.MULTIVAC_DATA_DIR = tmpDir;
-  const { database } = await import('../src/database.js');
-
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+  const { database } = await openTestDatabase(t, 'progress');
 
   database.createTutorial(curriculum);
   database.startTutorial();
   const chapterId = database.getCurrentPosition()!.current_chapter!.id;
   const view = () => database.getChapterProgress(chapterId)!;
   const lineFor = (label: string) => view().split('\n').find((l) => l.includes(label))!;
-  const finishLesson = () => {
-    database.advanceSection();
-    database.advanceSection();
-    database.logQuizResult(12, 12, []);
-    database.advanceSection();
-    database.completeLesson();
-  };
-
   await t.test('a fresh chapter marks its first lesson up next, with no bars', () => {
     const lines = view().split('\n');
     assert.equal(lines[0], 'PART I · Chapter 1: Getting Started with Java');
@@ -54,9 +39,9 @@ test('chapter progress view', async (t) => {
   });
 
   await t.test('up next follows completion, not the position pointer', () => {
-    finishLesson();
+    finishLesson(database);
     database.advancePosition();
-    finishLesson(); // lesson 2 done; the pointer has not moved past it yet
+    finishLesson(database); // lesson 2 done; the pointer has not moved past it yet
     assert.equal(database.getCurrentPosition()!.current_lesson!.name, 'Your First Program');
     assert.equal(
       view(),
@@ -95,7 +80,7 @@ test('chapter progress view', async (t) => {
   await t.test('with every lesson done, the mock interview is up next', () => {
     database.completeLesson(); // lesson 3, already on its Socratic review
     database.advancePosition();
-    finishLesson();
+    finishLesson(database);
     assert.match(lineFor('Mock Interview'), /^ {2}► Mock Interview +◄── up next$/);
   });
 

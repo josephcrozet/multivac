@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Curriculum } from '../src/database.js';
+import { openTestDatabase } from './helpers.js';
 
 const curriculum: Curriculum = {
   name: 'Retakes',
@@ -13,11 +11,7 @@ const curriculum: Curriculum = {
 };
 
 test('quiz retakes', async (t) => {
-  const tmpDir = mkdtempSync(join(tmpdir(), 'multivac-retake-test-'));
-  process.env.MULTIVAC_DATA_DIR = tmpDir;
-  const { database } = await import('../src/database.js');
-
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+  const { database } = await openTestDatabase(t, 'retake');
 
   database.createTutorial(curriculum);
   database.startTutorial();

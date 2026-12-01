@@ -1,10 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Curriculum } from '../src/database.js';
-import { runInterview } from './helpers.js';
+import { openTestDatabase, finishLesson, runInterview } from './helpers.js';
 
 // The smallest whole tutorial: one part, one chapter, one lesson, so it can be finished quickly.
 const curriculum: Curriculum = {
@@ -15,19 +12,11 @@ const curriculum: Curriculum = {
 };
 
 test('completing a tutorial', async (t) => {
-  const tmpDir = mkdtempSync(join(tmpdir(), 'multivac-completion-test-'));
-  process.env.MULTIVAC_DATA_DIR = tmpDir;
-  const { database } = await import('../src/database.js');
-
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+  const { database } = await openTestDatabase(t, 'completion');
 
   database.createTutorial(curriculum);
   database.startTutorial();
-  database.advanceSection();
-  database.advanceSection();
-  database.logQuizResult(12, 12, []);
-  database.advanceSection();
-  database.completeLesson();
+  finishLesson(database);
   const position = database.getCurrentPosition()!;
   runInterview(database, 40);
   database.logCapstoneResult(position.current_part!.id, true);

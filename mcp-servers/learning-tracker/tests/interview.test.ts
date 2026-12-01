@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { Curriculum } from '../src/database.js';
-import { interviewPlan, interviewScores } from './helpers.js';
+import { openTestDatabase, finishLesson, interviewPlan, interviewScores } from './helpers.js';
 
 // Two one-lesson chapters, so every lesson ends its chapter.
 const curriculum: Curriculum = {
@@ -22,9 +21,7 @@ const curriculum: Curriculum = {
 };
 
 test('the mock interview is planned, scored per answer, and retaken', async (t) => {
-  const tmpDir = mkdtempSync(join(tmpdir(), 'multivac-interview-test-'));
-  process.env.MULTIVAC_DATA_DIR = tmpDir;
-  const { database } = await import('../src/database.js');
+  const { database, tmpDir } = await openTestDatabase(t, 'interview');
   const SQL = await initSqlJs();
   // The interview rows as saved to disk, which is what survives an interruption.
   const savedProgress = () => {
@@ -33,19 +30,13 @@ test('the mock interview is planned, scored per answer, and retaken', async (t) 
   };
   const answer = (scores: number[]) => scores.forEach((score, i) => database.logInterviewAnswer(i + 1, score));
 
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
-
   database.createTutorial(curriculum);
   database.startTutorial();
 
   await t.test('no interview is due until the chapter\'s last lesson is completed', () => {
     assert.throws(() => database.getInterview(), /isn't completed yet/);
     assert.throws(() => database.planInterview(interviewPlan), /isn't completed yet/);
-    database.advanceSection();
-    database.advanceSection();
-    database.logQuizResult(12, 12, []);
-    database.advanceSection();
-    database.completeLesson();
+    finishLesson(database);
   });
 
   await t.test('a new interview has no plan, scores, or best', () => {
@@ -151,11 +142,7 @@ test('the mock interview is planned, scored per answer, and retaken', async (t) 
   });
 
   await t.test('reset clears an interview in progress', () => {
-    database.advanceSection();
-    database.advanceSection();
-    database.logQuizResult(12, 12, []);
-    database.advanceSection();
-    database.completeLesson();
+    finishLesson(database);
     database.planInterview(interviewPlan);
     answer([5]);
     assert.equal(savedProgress().length, 1);

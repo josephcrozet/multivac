@@ -1,10 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Curriculum } from '../src/database.js';
-import { runInterview } from './helpers.js';
+import { openTestDatabase, finishLesson, runInterview } from './helpers.js';
 
 // A full-size tutorial (3 parts × 4 chapters × 4 lessons), since the score's maximum of 2000 and
 // its rank thresholds assume one.
@@ -23,11 +20,7 @@ const curriculum: Curriculum = {
 };
 
 test('the final score and rank', async (t) => {
-  const tmpDir = mkdtempSync(join(tmpdir(), 'multivac-score-test-'));
-  process.env.MULTIVAC_DATA_DIR = tmpDir;
-  const { database } = await import('../src/database.js');
-
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+  const { database } = await openTestDatabase(t, 'score');
 
   database.createTutorial(curriculum);
 
@@ -40,12 +33,8 @@ test('the final score and rank', async (t) => {
     for (let guard = 0; guard < 200; guard++) {
       const pos = database.getCurrentPosition()!;
       if (!pos.current_lesson!.completed) {
-        database.advanceSection();
-        database.advanceSection();
         const missed = missEverything ? database.getLesson(pos.current_lesson!.id)!.lesson.concepts.map((c) => c.id) : [];
-        database.logQuizResult(typeof quiz === 'number' ? quiz : quiz(lesson), 12, missed);
-        database.advanceSection();
-        database.completeLesson();
+        finishLesson(database, typeof quiz === 'number' ? quiz : quiz(lesson), missed);
         lesson++;
         continue;
       }
