@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Curriculum } from '../src/database.js';
-import { runInterview } from './helpers.js';
+import { openTestDatabase, finishLesson, runInterview } from './helpers.js';
 
 function makeFullCurriculum(): Curriculum {
   return {
@@ -28,11 +27,7 @@ function makeFullCurriculum(): Curriculum {
 }
 
 test('curriculum tree lifecycle', async (t) => {
-  const tmpDir = mkdtempSync(join(tmpdir(), 'multivac-test-'));
-  process.env.MULTIVAC_DATA_DIR = tmpDir;
-  const { database } = await import('../src/database.js');
-
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+  const { database, tmpDir } = await openTestDatabase(t, 'database');
 
   let initialFileContent = '';
 
@@ -139,16 +134,8 @@ test('curriculum tree lifecycle', async (t) => {
 
   // Take the current lesson through its sections the way the controller does: theory and
   // the exercise, then the quiz (which moves on to the Socratic review), then complete it.
-  const finishLesson = (score = 12, missedConceptIds: number[] = []) => {
-    assert.equal(database.advanceSection()!.advanced, true); // theory → exercise
-    assert.equal(database.advanceSection()!.advanced, true); // exercise → quiz
-    database.logQuizResult(score, 12, missedConceptIds);
-    assert.equal(database.advanceSection()!.advanced, true); // quiz → socratic
-    assert.equal(database.completeLesson()!.completed, true);
-  };
-
   await t.test('completeLesson marks the current lesson ✓ without moving the pointer', () => {
-    finishLesson(10);
+    finishLesson(database, 10);
     const tree = database.getCurriculumTree()!;
     const line = tree.split('\n').find((l) => l.includes('Lesson 1.1.1'))!;
     assert.ok(line.includes('✓'));
@@ -265,14 +252,13 @@ test('curriculum tree lifecycle', async (t) => {
   // end), then advance. Used to walk to a target lesson.
   const driveForward = () => {
     const pos = database.getCurrentPosition()!;
-    if (!pos.current_lesson!.completed) finishLesson();
+    if (!pos.current_lesson!.completed) finishLesson(database);
     if (pos.is_part_end && !pos.capstone_resolved) database.logCapstoneResult(pos.current_part!.id, true, 'done');
     if (pos.is_chapter_end && !pos.interview_resolved) runInterview(database, 32, 'ok');
     assert.equal(database.advancePosition()!.advanced, true);
   };
 
   let ch11Id = 0;
-  let ch14Id = 0;
   let part1Id = 0;
 
   await t.test('boundary facts: a mid-chapter lesson is neither chapter-end nor part-end', () => {
@@ -291,7 +277,7 @@ test('curriculum tree lifecycle', async (t) => {
     // mark anything on Lesson 1.1.3 (checked under the review queue below).
     const foreignConceptId = database.getPart(part1Id)!.chapters[0].lessons[1].concepts[0].id;
     assert.equal(database.advancePosition()!.advanced, true); // off the completed Lesson 1.1.2
-    finishLesson(11, [foreignConceptId]); // Lesson 1.1.3
+    finishLesson(database, 11, [foreignConceptId]); // Lesson 1.1.3
     assert.equal(database.advancePosition()!.advanced, true);
     const pos = database.getCurrentPosition()!;
     assert.equal(pos.current_lesson!.name, 'Lesson 1.1.4');
@@ -301,7 +287,7 @@ test('curriculum tree lifecycle', async (t) => {
 
   await t.test('guard refuses to advance off a chapter end until the interview is resolved', () => {
     const concepts = database.getLesson(database.getCurrentPosition()!.current_lesson!.id)!.lesson.concepts;
-    finishLesson(8, [concepts[0].id, concepts[2].id]); // Lesson 1.1.4 done
+    finishLesson(database, 8, [concepts[0].id, concepts[2].id]); // Lesson 1.1.4 done
     const refused = database.advancePosition()!;
     assert.equal(refused.advanced, false);
     assert.match(refused.reason ?? '', /interview/);
@@ -321,11 +307,10 @@ test('curriculum tree lifecycle', async (t) => {
     const pos = database.getCurrentPosition()!;
     assert.equal(pos.is_chapter_end, true);
     assert.equal(pos.is_part_end, true);
-    ch14Id = pos.current_chapter!.id;
   });
 
   await t.test('guard refuses a part end until interview AND capstone are resolved, in order', () => {
-    finishLesson(); // Lesson 1.4.4 done
+    finishLesson(database); // Lesson 1.4.4 done
     let r = database.advancePosition()!;
     assert.equal(r.advanced, false);
     assert.match(r.reason ?? '', /interview/); // interview gate first
@@ -556,6 +541,6 @@ test('curriculum tree lifecycle', async (t) => {
     database.resetProgress();
     assert.equal(database.getCurrentPosition()!.current_lesson!.name, 'Lesson 1.1.1');
     assert.equal(database.getCurrentPosition()!.current_section, 'theory');
-    finishLesson(); // its quiz is accepted again
+    finishLesson(database); // its quiz is accepted again
   });
 });

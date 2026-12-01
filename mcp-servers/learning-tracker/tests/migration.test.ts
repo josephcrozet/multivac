@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
+import { openTestDatabase } from './helpers.js';
 
 // A database written by schema version 1, before the section pointer existed: its progress
 // table has no current_section column. Only the tables the migration touches or the test
@@ -53,16 +53,12 @@ const VERSION_1_SCHEMA = `
 `;
 
 test('a schema version 1 database gains the section pointer, the final score, a per-concept review queue, and interview progress', async (t) => {
-  const tmpDir = mkdtempSync(join(tmpdir(), 'multivac-migration-test-'));
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
-
   const SQL = await initSqlJs();
   const old = new SQL.Database();
   old.exec(VERSION_1_SCHEMA);
-  writeFileSync(join(tmpDir, 'learning.db'), Buffer.from(old.export()));
-
-  process.env.MULTIVAC_DATA_DIR = tmpDir;
-  const { database } = await import('../src/database.js');
+  const { database, tmpDir } = await openTestDatabase(t, 'migration', (dir) => {
+    writeFileSync(join(dir, 'learning.db'), Buffer.from(old.export()));
+  });
 
   await t.test('the lesson in progress reads as on its theory', () => {
     const pos = database.getCurrentPosition()!;
