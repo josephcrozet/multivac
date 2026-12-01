@@ -38,9 +38,9 @@
     "sql.js": "^1.17.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/sql.js": "^1.16.0",
-    "lefthook": "^2.2.2",
+    "@types/node": "^26.6.11",
+    "@types/sql.js": "^1.16.1",
+    "lefthook": "^2.2.4",
     "only-allow": "^1.2.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
