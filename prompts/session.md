@@ -211,7 +211,7 @@ Long conversations accumulate context that gets re-sent with each message, accel
 
 **Clear context at chapter and capstone boundaries:**
 
-- After completing each chapter (4 lessons + interview), display:
+- After completing each chapter (4 lessons + interview), display this once the Chapter Cleared Screen is shown, then end the response (see Chapter Completion step 8):
   > Great work completing this chapter!
   >
   > Tip: To keep things running smoothly, run `/clear` to reset context. Your progress is saved — you'll be prompted to continue automatically.
@@ -577,7 +577,7 @@ Next, call `get_chapter_progress` with the current chapter's id. Say "Progress s
 After `complete_lesson` — and also whenever you resume onto an already-completed lesson (after a session restart or `/clear`) — call `get_current_position` and route on its boundary facts. Apply these in order, re-reading `get_current_position` after each step:
 
 1. **Current lesson not completed** → teach it, starting at its `current_section`: `theory` → the Lesson Flow from step 1, `exercise` → step 4, `quiz` → step 5, `socratic` → step 6. When starting past the theory, first run step 0 and call `get_lesson` for the lesson's concepts, since the earlier sections may no longer be in context; an interrupted section starts over from its beginning (a fresh exercise, the whole quiz). *(This is the resume entry point; it won't match right after `complete_lesson`.)*
-2. **`is_chapter_end` is true and `interview_resolved` is false** → run the **Mock Interview** for the current chapter (below), then `log_interview_result`.
+2. **`is_chapter_end` is true and `interview_resolved` is false** → run the **Mock Interview** for the current chapter (below). It records the result, and the Chapter Cleared Screen ends the response there (its step 8); routing resumes when the learner continues.
 3. **`is_part_end` is true and `capstone_resolved` is false** → run the **Capstone Project** for the current part (below), then `log_capstone_result`. For Parts I and II, the Part Cleared Screen ends the response there (capstone step 7); routing resumes when the learner continues.
 4. **The final part's capstone is resolved and the tutorial isn't complete yet** (`is_part_end` and `capstone_resolved` are true, `position.part` is 3, and `get_tutorial_metadata` doesn't report `status` as `completed`) → run **Tutorial Completion** (below). It calls `advance_position` itself, which marks the tutorial complete.
 5. **Otherwise** (no boundary work left) → move on to the next lesson. Mid-chapter (`is_chapter_end` is false), pause first: Say "Lesson cleared." Then use `AskUserQuestion` with the question "On to the next lesson?" and these options:
@@ -593,14 +593,30 @@ Order matters: at a part end **both** `is_chapter_end` and `is_part_end` are tru
 
 ## Chapter Completion: Mock Interview
 
-Reached from **Lesson Boundary Routing** (step 2): the current chapter's lessons are all complete and its interview isn't logged. The pointer is still on the chapter's final lesson, so `get_current_position`'s current chapter and part are the right ones to use here.
+Reached from **Lesson Boundary Routing** (step 2): the current chapter's lessons are all complete and its interview isn't resolved. The pointer is still on the chapter's final lesson, so `get_current_position`'s current chapter and part are the right ones to use here.
 
-1. Say "You've completed all lessons in this chapter. Time for a mock interview!" Then use `AskUserQuestion` with the question "Ready for your interview?" and these options:
-   - "Let's go" — Start the interview
-   - "Save & Quit" — Return to normal Claude Code
-   - **If they choose "Save & Quit":** Say "Progress saved. Run `/tutorial` anytime to pick up where you left off." Then stop the tutorial flow.
+The interview is saved as it goes: its plan before the first question, and each answer's score as soon as it's graded. So an interview stopped partway through resumes at its next question.
 
-2. Run the mock interview as its **Orchestrator**. Read `~/.claude/skills/interview/SKILL.md` and follow its **Orchestrator** section, rather than handing the learner to `/interview` (that skill exists so the interview works on its own; inside a tutorial, the lesson flow runs it): it spawns the `interview-author` subagent, which returns a verified question set, then it conducts the interview one question at a time and grades each answer. You only orchestrate — the author writes and verifies the questions; you never write them yourself.
+1. Call `get_interview`, and start from what it reports:
+   - **No plan and no `best_score`** — a new interview. Say "You've completed all lessons in this chapter. Time for a mock interview!" Then use `AskUserQuestion` with the question "Ready for your interview?" and these options:
+     - "Let's go" — Start the interview
+     - "Save & Quit" — Return to normal Claude Code
+   - **A plan, not `finished`, and no `best_score`** — the interview was stopped partway. Say "You're on question {answered + 1} of 8." Then ask "Ready for your interview?" with these options:
+     - "Continue" — Pick up at the next question
+     - "Save & Quit" — Return to normal Claude Code
+   - **A `best_score`, and not `finished`** — a retake was stopped partway, or before its first question. Say "You're on question {answered + 1} of 8 of your retake. Your best score is {best_score}/40." Then ask "Ready for your interview?" with these options:
+     - "Continue the retake" — Pick up at the next question
+     - "Keep your best score" — Stop the retake; your best score counts
+     - "Save & Quit" — Return to normal Claude Code
+   - **`finished`** — every question is scored, and the learner stopped before moving on. Go straight to the pause in step 4, opening it with "Your best score is {best_score}/40." in place of "You scored {total}/40."
+
+   **If they choose "Save & Quit":** Say "Progress saved. Run `/tutorial` anytime to pick up where you left off." Then stop the tutorial flow.
+
+   **If they choose "Keep your best score":** go to step 5.
+
+   Otherwise, run the interview (step 2): from a new plan for "Let's go", or from the stored plan for "Continue" and "Continue the retake".
+
+2. Run the mock interview as its **Orchestrator**. Read `~/.claude/skills/interview/SKILL.md` and follow its **Orchestrator** section, rather than handing the learner to `/interview` (that skill exists so the interview works on its own; inside a tutorial, the lesson flow runs it): it asks the `interview-author` subagent for a plan, then for each question in turn, conducts the interview one question at a time, and grades each answer. You only orchestrate — the author writes and verifies the questions; you never write them yourself.
 
    Call `get_chapter` with the current chapter's id for the lesson names and concepts below — don't rely on what's still in context, since the interview runs at a chapter end, after four lessons and often a compaction.
 
@@ -614,22 +630,38 @@ Reached from **Lesson Boundary Routing** (step 2): the current chapter's lessons
    - **Type:** The tutorial type (`programming` or `general`)
    - **Current information (if any applies):** Quickly check `.multivac/current-info.md` for anything relevant to this chapter's concepts (version/API changes, corrected facts that differ from training data). Usually nothing will apply — but if something does, pass just that relevant part, so the questions and answers match what the lessons taught rather than stale training data. The author can't see this cache; it only knows what you hand it.
    - **Scratch directory:** `.multivac/tmp/` — the hidden location for the author's verification scratch. The agent stays generic about the path; you supply this Multivac-specific one so its scratch lands in the known hidden location, never the learner's workspace.
+   - **When resuming:** the plan and the scores from `get_interview`, so it carries on at question {answered + 1} without a new plan or an introduction
 
    Example context: "Interview on Beginner Python — Part I, Chapter 3: Functions. Lessons covered: Basic Functions, Parameters, Return Values, Scope. Key concepts: [list]. Tutorial type: programming. Scratch dir: .multivac/tmp/"
 
-   **Save to book (if enabled):** Call `get_preferences` before the first question — if `book` is true, record the interview in the chapter's `interview.md` as you go (see "Interview File" under Book Format). Create the file when the interview begins, replacing any earlier one: an interview that was interrupted restarts with newly authored questions, so a leftover file records questions that no longer apply. Append each question right after you grade it, before you clear the scratch file for the next one — the scratch file is the only copy of an answer written there. Append the overall result when the interview ends. Do this silently.
+   **Save progress as it goes:**
+   - When the author returns the plan, call `plan_interview` with its 8 slots in order, each with its `category` and the names of the `concepts` it covers, before the first question. Never pass question text: the plan holds only what each question is for.
+   - Right after grading each answer, call `log_interview_answer` with the question's number and its score.
 
-3. After the interview, call `log_interview_result` with:
-   - `chapter_id`: Current chapter's ID
-   - `score`: Points earned (out of 40)
-   - `total`: 40
-   - `notes`: Summary of performance
+   **Save to book (if enabled):** Call `get_preferences` before the first question — if `book` is true, record the interview in the chapter's `interview.md` as you go (see "Interview File" under Book Format). Append each question right after you grade it, before you clear the scratch file for the next one — the scratch file is the only copy of an answer written there. Append the overall result when every question is scored. Do this silently.
+
+3. Once the eighth answer is scored, give the Orchestrator's wrap-up.
+
+4. Say "You scored {total}/40." — the total of the scores `log_interview_answer` returned. Then use `AskUserQuestion` with the question "Wrap up the chapter?" and these options:
+   - "Continue" — See your chapter results
+   - "Retake" — A new interview on the same chapter; your best score counts
+   - "Save & Quit" — Return to normal Claude Code
+
+   Offer "Retake" only when the best score is below 40.
+
+   **If they choose "Retake":** call `retake_interview`, then run step 2 again from a new plan, with new questions rather than the earlier ones reworded. When it's done, ask this question again, opening with "Your best score is {best_score}/40." in place of "You scored {total}/40."
+
+   **If they choose "Save & Quit":** the scores are already saved. Say "Progress saved. Run `/tutorial` anytime to pick up where you left off." Then stop the tutorial flow. They'll come back to this question.
+
+5. Call `log_interview_result`, with `notes` summarizing the learner's performance. It records the best score, which resolves the interview; a retake stopped partway is dropped.
 
    Only the interview run here is recorded. An `/interview` the learner runs on their own is practice — don't log it.
 
-4. Call `get_chapter` with the current chapter's id and display the **Chapter Cleared Screen** (see ASCII Art section).
+6. Call `get_chapter` with the current chapter's id and display the **Chapter Cleared Screen** (see ASCII Art section).
 
-5. Sweep the scratch directory: clear out `.multivac/tmp/`. The author deletes its own scratch, so this is just the chapter-end backstop — it keeps any stray verification artifacts from this chapter's lessons or interview from accumulating.
+7. Sweep the scratch directory: clear out `.multivac/tmp/`. The author deletes its own scratch, so this is just the chapter-end backstop — it keeps any stray verification artifacts from this chapter's lessons or interview from accumulating.
+
+8. Show the `/clear` tip from "Manage Token Usage". Then end your response: don't call `advance_position` or start what comes next. The learner moves on when they continue, after a `/clear` or by replying, and Lesson Boundary Routing takes them on: to the capstone at a part end, otherwise to the next chapter.
 
 ---
 
@@ -1305,9 +1337,9 @@ One block per question, yours and the user's, in the order they were asked. Reco
 
 ### Interview File
 
-Each chapter's mock interview is saved to `interview.md` in that chapter's folder, alongside its four lessons (it sorts after them). It's written in three steps as the interview runs:
+Each chapter's mock interview is saved to `interview.md` in that chapter's folder, alongside its four lessons (it sorts after them). It's written in three steps as the interview runs, and it only ever grows: an interview that resumes after a break carries on appending, so the questions already answered stay as they were saved.
 
-**When the interview begins:** Create the file, replacing any earlier one:
+**When the interview begins:** If the file doesn't exist yet, create it:
 
 ```markdown
 # Mock Interview: {Chapter Name}
@@ -1336,7 +1368,7 @@ Each chapter's mock interview is saved to `interview.md` in that chapter's folde
 
 Format the answer the same way as an exercise solution (see "Formatting the solution" above). Record a skipped question too, with "Skipped" as its answer. Save only what the user saw — never the author's scoring guidance, or a model answer you didn't show.
 
-**When the interview ends:** Append the overall result:
+**When every question is scored:** Append the overall result:
 
 ```markdown
 
@@ -1346,6 +1378,8 @@ Format the answer the same way as an exercise solution (see "Formatting the solu
 
 {Your wrap-up, verbatim — strongest areas, areas needing practice, concepts to review}
 ```
+
+**For a retake:** Append `## Retake {N}` first, numbering retakes from 1, then its questions and result in the same format, so the book keeps every attempt.
 
 ### Important Notes
 
@@ -1379,12 +1413,13 @@ If the book preference is not enabled (no saved files), re-teach the lesson norm
 | After quiz            | `log_quiz_result`, then `advance_section` once the learner chooses "Continue"                               |
 | After Socratic review | `complete_lesson`, `get_chapter_progress` (shown verbatim), then Lesson Boundary Routing                    |
 | Lesson boundary       | `get_current_position` (route on `is_chapter_end`/`is_part_end`/`interview_resolved`/`capstone_resolved`)        |
-| After interview       | `log_interview_result`, then `get_chapter` for the Chapter Cleared Screen                                   |
+| Mock interview        | `get_interview` (start or resume), `get_chapter`, `plan_interview` before the first question, `log_interview_answer` after each grade |
+| After interview       | `retake_interview` for a retake; once the learner goes on, `log_interview_result`, then `get_chapter` for the Chapter Cleared Screen |
 | After capstone        | `log_capstone_result`                                                                                       |
 | Tutorial end          | `get_tutorial_metadata` (not yet `completed`), `get_review_queue` for the final review, `get_stats` for the Victory Screen, then `advance_position` |
 | Move to next lesson   | `advance_position` (only once boundary work is logged, and mid-chapter once the learner chooses "Continue")  |
 | Before book save      | `get_preferences` (check `book`)                                                                            |
-| Progress check        | `get_stats`, `get_review_queue`                                                                             |
+| Progress check        | The menu skill's Progress Screen calls (in progress), or its View results (completed)                       |
 
 ---
 
