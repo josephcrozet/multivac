@@ -9,8 +9,8 @@ Conduct a mock interview based on the current learning context. It works on its 
 
 An interview has **two roles**:
 
-- **Orchestrator** — the main agent talking to the user: you. You run the interview end to end: get a verified question set from the author, then conduct it interactively and grade it. You never invent interview questions yourself — always source them from the author.
-- **Author** — the `interview-author` subagent, defined in `~/.claude/agents/interview-author.md`. It generates the questions, verifies them, and returns a structured set. It doesn't talk to the user or conduct the interview.
+- **Orchestrator** — the main agent talking to the user: you. You run the interview end to end: get the plan from the author, then for each question get it from the author, ask it, and grade the answer. You never invent interview questions yourself — always source them from the author.
+- **Author** — the `interview-author` subagent, defined in `~/.claude/agents/interview-author.md`. It plans the 8 questions, then writes and verifies one at a time when asked. It doesn't talk to the user or conduct the interview.
 
 The split is identical whether the interview is driven by a tutorial system or invoked on its own — only the trigger and the source of context differ.
 
@@ -22,18 +22,19 @@ The split is identical whether the interview is driven by a tutorial system or i
 
 Gather what the interview needs: the **topic**, the **type** (`programming` or `general`), the **difficulty**, and the **material covered**. In a tutorial these are handed to you. Standalone, infer them from the conversation, and if the topic or format is genuinely unclear, ask the user. If you have verified current information relevant to the material (version/API changes, facts corrected from training data), note it to pass along.
 
-### 2. Get the question set from the author
+### 2. Get the plan from the author
 
-Spawn the `interview-author` subagent (Agent tool) and pass it the context from step 1 (topic, type, difficulty, material/concepts, any verified current information) and the path to a hidden scratch directory for its verification work (whatever scratch location you were given, e.g. `.tmp/`). It **returns** the question set; it doesn't conduct anything.
+Spawn the `interview-author` subagent (Agent tool) and ask it for the **plan**. Pass it the context from step 1 (topic, type, difficulty, material/concepts, any verified current information) and the path to a hidden scratch directory for its verification work (whatever scratch location you were given, e.g. `.tmp/`). It returns 8 slots, each with a number, a category, and the concepts it covers, but no question text.
 
 If no `interview-author` agent is available, stop: tell the user the interview's question author isn't installed, and to run Multivac's `install.sh` again. Don't write the questions yourself — they'd skip the verification the author exists to do.
 
-It returns 8 items, each with: the question number and type, the **question text**, a **model answer**, and **scoring guidance**.
+If you were handed a plan and the scores of the questions already answered, the interview is resuming: skip this step and carry on from the next unanswered question.
 
 ### 3. Conduct the interview
 
-- Open with the type-appropriate **Introduction** (below).
-- Present the questions **one at a time**, in order. State the number and type (e.g. "Question 3 of 8 — Code Writing"), then present the author's question text **verbatim**.
+- Open with the type-appropriate **Introduction** (below). When resuming, skip it: say which question you're picking up at.
+- Go through the slots **in order**. For each one, spawn the author again and ask it for **that slot's question**, passing the same context, the whole plan, and the slot's number. It returns the question's number and type, its **question text**, a **model answer**, and **scoring guidance**. Ask for one question at a time, when its turn comes, never several ahead.
+- State the number and type (e.g. "Question 3 of 8 — Code Writing"), then present the author's question text **verbatim**.
 - **Do not reword, simplify, reorder, or "improve" a question.** The author verified each question exactly as written; editing it can reintroduce the ambiguity or inaccuracy the verification existed to remove. If a question genuinely seems wrong, that's an author bug to fix at the source — not something to patch mid-interview.
 - Let the user answer in chat or a scratch file (see **Scratch Files**). Clarify only what the user explicitly asks; never change a question's meaning. **Clarifying questions are encouraged and are not submissions** — answering one must never trigger reading or evaluating their scratch file. Evaluate only on the explicit ready signal (see **Scratch Files**).
 - After each answer, grade it (next step) and give feedback, then move on.
@@ -47,11 +48,11 @@ Grade the user's answer against the author's **model answer** and **scoring guid
 
 After all 8 questions:
 - Overall score (X/40) and percentage
-- Strongest areas, areas needing practice, specific concepts to review
+- Strongest areas, areas needing practice, specific concepts to review. Base these on the scores and each slot's concepts, which cover the whole interview even when it resumed partway through.
 - Conclude:
   > "Interview complete. [Encouragement based on score]. Let me know if you'd like to discuss any questions further."
 
-(If a tutorial system invoked the interview, it handles recording the result and cleaning up the scratch directory afterward — return the final score so it can.)
+(If a tutorial system invoked the interview, it may save the plan and each score as the interview goes, so an interrupted interview can resume, and it handles recording the result and cleaning up the scratch directory afterward. It tells you when to save; return the final score so it can record it.)
 
 ### Output Handling
 
