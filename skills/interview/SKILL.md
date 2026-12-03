@@ -5,7 +5,7 @@ description: Run an 8-question mock interview on what's being learned, graded 0�
 
 # Interview
 
-Conduct a mock interview based on the current learning context. It works on its own, and it's also how a Multivac tutorial runs each chapter's interview, handing you its context.
+Conduct a mock interview based on the current learning context.
 
 An interview has **two roles**:
 
@@ -26,7 +26,7 @@ Gather what the interview needs: the **topic**, the **type** (`programming` or `
 
 Spawn the `interview-author` subagent (Agent tool) and ask it for the **plan**. Pass it the context from step 1 (topic, type, difficulty, material/concepts, any verified current information) and the path to a hidden scratch directory for its verification work (whatever scratch location you were given, e.g. `.tmp/`). It returns 8 slots, each with a number, a category, and the concepts it covers, but no question text.
 
-If no `interview-author` agent is available, stop: tell the user the interview's question author isn't installed, and to run Multivac's `install.sh` again. Don't write the questions yourself — they'd skip the verification the author exists to do.
+If no `interview-author` agent is available, stop: tell the user that the `interview-author` agent the interview needs isn't installed (it belongs in `~/.claude/agents/`), so they can reinstall whatever provides it. Don't write the questions yourself — they'd skip the verification the author exists to do.
 
 If you were handed a plan and the scores of the questions already answered, the interview is resuming: skip this step and carry on from the next unanswered question.
 
@@ -52,7 +52,7 @@ After all 8 questions:
 - Conclude:
   > "Interview complete. [Encouragement based on score]. Let me know if you'd like to discuss any questions further."
 
-(If a tutorial system invoked the interview, it may save the plan and each score as the interview goes, so an interrupted interview can resume, and it handles recording the result and cleaning up the scratch directory afterward. It tells you when to save; return the final score so it can record it.)
+(If another workflow invoked the interview, it may add steps of its own, such as saving progress; follow them, and return the final score.)
 
 ### Output Handling
 
