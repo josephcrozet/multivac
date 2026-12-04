@@ -3,6 +3,10 @@
   "exclude": ["dist"],
   "compilerOptions": {
     // Type Checking
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "strict": true,
 
     // Modules
