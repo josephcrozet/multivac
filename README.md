@@ -250,6 +250,8 @@ This project demonstrates Claude Code's extensibility:
 | `get_review_queue`     | Get concepts waiting for review          |
 | `log_review_result`    | Mark review correct/incorrect            |
 | `restart_tutorial`     | Archive this run and start the same curriculum over |
+| `list_archives`        | List the archived runs of this tutorial  |
+| `restore_archive`      | Swap an archived run back in, archiving the current one |
 
 ## Requirements
 
