@@ -87,7 +87,7 @@ test('restarting archives the run and starts the tutorial over', async (t) => {
     assert.equal(pos.current_lesson!.name, 'Lesson 1');
     assert.equal(pos.current_lesson!.completed, 0);
     assert.equal(pos.current_section, 'theory');
-    assert.equal(database.getLesson(pos.current_lesson!.id)!.quiz, null);
+    assert.strictEqual(database.getLesson(pos.current_lesson!.id)!.lesson.quiz, null);
     assert.equal(database.getTutorialMetadata()!.status, 'not_started');
   });
 

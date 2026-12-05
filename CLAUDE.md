@@ -115,6 +115,8 @@ Two formats based on tutorial type:
 | `log_capstone_result` | Record a capstone result (completed or skipped) — one per part; a second is refused |
 | `get_review_queue` | Get concepts waiting for review, in queue order, each with its lesson; `one_per_lesson` spreads a first round across lessons |
 | `log_review_result` | For one concept: correct removes it from the queue, incorrect moves it to the end |
+| `list_archives` | The runs in the project's `archive/`, newest first, each summarized from its copy of the progress data (status, lessons cleared, position, rank). Older archives are migrated in memory to read them, never written back |
+| `restore_archive` | Switch to an archived run: archive the run in progress (unless it's brand new), move the chosen run's files back, load its progress (migrated if an older version archived it), and remove its emptied folder. Every check passes before anything moves, and a failed move puts everything back |
 | `restart_tutorial` | Start the tutorial over on the same curriculum: archive the run to `archive/{date}-{topic}/` (a copy of the progress data and the tutorial's `.multivac` files, then the learner's `exercises/`, `book/`, certificate, and `.capstone`, moved), then reset progress. Refused unless the data directory is a project's `.multivac` folder |
 
 ## Installation Target

@@ -143,22 +143,41 @@ Then return to the main menu.
 
 **If "Start over" selected:**
 
-Use `AskUserQuestion` to ask: "How would you like to restart?"
+Call `list_archives` first. Then use `AskUserQuestion` to ask: "How would you like to restart?"
 
 **Options:**
 
 1. **Restart this curriculum** — "Start these lessons over; your run so far is archived"
 2. **New game** — "Start a new topic in a separate project"
-3. **Cancel** — "Go back without changing anything"
+3. **Restore an earlier run** — "Switch back to a run you archived"
+4. **Cancel** — "Go back without changing anything"
+
+Offer "Restore an earlier run" only when `list_archives` returns at least one run.
 
 **If "Cancel":** Return to the main menu.
 
 **If "Restart this curriculum":**
 
 - Call `restart_tutorial`. It moves this run's exercises, book, certificate, and capstone files into the project's `archive/` folder, with a copy of its progress, and resets progress on the same lessons.
-- Tell the user: "Your run so far is archived in `{archive}/`, and your progress is reset. For a fresh start, run `/clear` to reset the conversation context, then `/tutorial` to begin." — `{archive}` is the path it returns.
+- Tell the user: "Your run so far is archived in `{archive}/`, and your progress is reset. For a fresh start, run `/clear`; you'll be offered to continue your tutorial from the beginning." — `{archive}` is the path it returns.
 - If it reports an error, tell the user the restart didn't happen, and why. Progress resets only after everything is archived, so their progress is unchanged.
 - End the skill (do not auto-start the tutorial)
+
+**If "Restore an earlier run":**
+
+The runs come from `list_archives`, newest first. Use `AskUserQuestion` with the question "Restore which run?", one option per run, then "Cancel" — "Go back without changing anything". With more than three runs, show them a page at a time: two runs, then "Older runs…" — "See runs archived before these", then "Cancel". "Older runs…" asks again with the next two.
+
+For each run:
+- **Label:** its `archived_on` date. When two runs on the page share a date, add the number its `name` ends with to the later one (e.g. "2026-12-04 (2)").
+- **Description:** where it stood. In progress: "Part {part}, chapter {chapter}, lesson {lesson} · {lessons_cleared} of {total_lessons} lessons cleared". Completed: "Completed · Rank {rank}". Not started: "Not started".
+
+When they choose a run:
+- Call `restore_archive` with its `name`. It archives the run in progress first (unless it's brand new, with nothing to keep), then brings the chosen run back.
+- Tell the user: "Restored your run from {archived_on}." If it returned an `archive`, add: "The run you were on is archived in `{archive}/`." Then: "Run `/clear`, and you'll be offered to continue your tutorial from where that run left off."
+- If it reports an error, tell the user the restore didn't happen, and why. Nothing moves until every check passes, so their current run is unchanged.
+- End the skill (do not resume the tutorial here)
+
+If they choose "Cancel" on any page, return to the main menu.
 
 **If "New game":**
 

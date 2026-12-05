@@ -1,6 +1,6 @@
 import initSqlJs from 'sql.js';
 import { basename, dirname, join } from 'path';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 
 // ---------------------------------------------------------------------------
 // SQLite adapter — wraps sql.js (WASM) with a better-sqlite3-compatible API
@@ -11,21 +11,38 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 
 class SqliteAdapter {
   private db: any;
-  private dbPath: string;
+  // Where changes are saved; null for a database that's only read in memory.
+  private dbPath: string | null;
   private inTransaction = false;
 
-  private constructor(db: any, dbPath: string) {
+  private constructor(db: any, dbPath: string | null) {
     this.db = db;
     this.dbPath = dbPath;
   }
 
+  // sql.js, loaded once by open(). Everything after that is synchronous, so a tool call that
+  // changes the database runs to the end before another call starts.
+  private static SQL: any;
+
   static async open(dbPath: string): Promise<SqliteAdapter> {
-    const SQL = await initSqlJs();
+    SqliteAdapter.SQL ??= await initSqlJs();
     if (existsSync(dbPath)) {
       const buffer = readFileSync(dbPath);
-      return new SqliteAdapter(new SQL.Database(buffer), dbPath);
+      return new SqliteAdapter(new SqliteAdapter.SQL.Database(buffer), dbPath);
     }
-    return new SqliteAdapter(new SQL.Database(), dbPath);
+    return new SqliteAdapter(new SqliteAdapter.SQL.Database(), dbPath);
+  }
+
+  // Open a database file in memory. Changes to it are never saved, so it can be read, and
+  // migrated to read it, without touching the file.
+  static openInMemory(path: string): SqliteAdapter {
+    return new SqliteAdapter(new SqliteAdapter.SQL.Database(readFileSync(path)), null);
+  }
+
+  // Take over another database's contents and save them here.
+  replaceWith(other: SqliteAdapter): void {
+    this.db = other.db;
+    this.save();
   }
 
   // Write a copy of the database as it stands to another file.
@@ -34,7 +51,7 @@ class SqliteAdapter {
   }
 
   private save(): void {
-    if (!this.inTransaction) {
+    if (!this.inTransaction && this.dbPath) {
       writeFileSync(this.dbPath, Buffer.from(this.db.export()));
     }
   }
@@ -146,19 +163,6 @@ const db = await SqliteAdapter.open(DB_PATH);
 
 const CURRENT_SCHEMA_VERSION = 5;
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS schema_version (
-    version INTEGER NOT NULL
-  )
-`);
-
-const versionRow = db.prepare('SELECT version FROM schema_version LIMIT 1').get() as { version: number } | undefined;
-const currentVersion = versionRow?.version ?? 0;
-
-function tableExists(table: string): boolean {
-  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
-}
-
 // The four sections of a lesson, in the order they're taught.
 export type Section = 'theory' | 'exercise' | 'quiz' | 'socratic';
 const SECTIONS: Section[] = ['theory', 'exercise', 'quiz', 'socratic'];
@@ -182,9 +186,9 @@ const REVIEW_QUEUE_COLUMNS = `
 // The concepts a completed lesson puts in the review queue: every concept missed on its quiz,
 // across all attempts, or, if none were, one picked at random. The server picks rather than the
 // model, which doesn't choose randomly when asked to.
-function reviewItemsFor(lessonId: number): number[] {
-  const conceptIds = (db.prepare('SELECT id FROM concepts WHERE lesson_id = ? ORDER BY id').all(lessonId) as { id: number }[]).map(c => c.id);
-  const quiz = db.prepare('SELECT missed_concepts FROM quiz_results WHERE lesson_id = ? LIMIT 1').get(lessonId) as
+function reviewItemsFor(lessonId: number, conn: SqliteAdapter = db): number[] {
+  const conceptIds = (conn.prepare('SELECT id FROM concepts WHERE lesson_id = ? ORDER BY id').all(lessonId) as { id: number }[]).map(c => c.id);
+  const quiz = conn.prepare('SELECT missed_concepts FROM quiz_results WHERE lesson_id = ? LIMIT 1').get(lessonId) as
     { missed_concepts: string | null } | undefined;
   const missed = new Set<number>(quiz?.missed_concepts ? JSON.parse(quiz.missed_concepts) : []);
   const missedHere = conceptIds.filter(id => missed.has(id));
@@ -192,58 +196,8 @@ function reviewItemsFor(lessonId: number): number[] {
   return conceptIds.length > 0 ? [conceptIds[Math.floor(Math.random() * conceptIds.length)]] : [];
 }
 
-function columnExists(table: string, column: string): boolean {
-  const columns = db.pragma(`table_info(${table})`) as { name: string }[];
-  return columns.some(col => col.name === column);
-}
-
-if (currentVersion < CURRENT_SCHEMA_VERSION) {
-  db.transaction(() => {
-    // Migration 0 -> 1: baseline schema (v0.1.0)
-    // No changes needed — this just sets the initial version marker.
-    // All v0.1.0 databases are created with the full schema below.
-
-    // Migration 1 -> 2: the section pointer within the current lesson. A new database has no
-    // progress table yet; the schema below creates it with the column.
-    if (currentVersion < 2 && tableExists('progress') && !columnExists('progress', 'current_section')) {
-      db.exec(`ALTER TABLE progress ADD COLUMN ${CURRENT_SECTION_COLUMN}`);
-    }
-
-    // Migration 2 -> 3: the final score, frozen when the tutorial is completed.
-    if (currentVersion < 3 && tableExists('tutorials') && !columnExists('tutorials', 'final_score')) {
-      db.exec('ALTER TABLE tutorials ADD COLUMN final_score TEXT');
-    }
-
-    // Migration 3 -> 4: the review queue holds concepts, not lessons. Each queued lesson becomes
-    // its review items, in the same queue order. SQLite can't change a UNIQUE constraint in
-    // place, so the table is rebuilt.
-    if (currentVersion < 4 && tableExists('review_queue') && !columnExists('review_queue', 'concept_id')) {
-      const queued = db.prepare('SELECT tutorial_id, lesson_id, added_at FROM review_queue ORDER BY position').all() as
-        { tutorial_id: number; lesson_id: number; added_at: string }[];
-      db.exec(`ALTER TABLE review_queue RENAME TO review_queue_v3; CREATE TABLE review_queue (${REVIEW_QUEUE_COLUMNS});`);
-      const insert = db.prepare('INSERT INTO review_queue (tutorial_id, lesson_id, concept_id, position, added_at) VALUES (?, ?, ?, ?, ?)');
-      let position = 0;
-      for (const row of queued) {
-        for (const conceptId of reviewItemsFor(row.lesson_id)) insert.run(row.tutorial_id, row.lesson_id, conceptId, ++position, row.added_at);
-      }
-      db.exec('DROP TABLE review_queue_v3');
-    }
-
-    // Migration 4 -> 5: interview_progress, a new table, which the schema below creates.
-
-    if (versionRow) {
-      db.prepare('UPDATE schema_version SET version = ?').run(CURRENT_SCHEMA_VERSION);
-    } else {
-      db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(CURRENT_SCHEMA_VERSION);
-    }
-  })();
-}
-
-// ---------------------------------------------------------------------------
-// Schema initialization (creates tables for new databases)
-// ---------------------------------------------------------------------------
-
-db.exec(`
+// The tables a database needs, created where missing.
+const SCHEMA = `
   CREATE TABLE IF NOT EXISTS tutorials (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
@@ -356,7 +310,71 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_concepts_lesson ON concepts(lesson_id);
   CREATE INDEX IF NOT EXISTS idx_review_queue_tutorial ON review_queue(tutorial_id);
   CREATE INDEX IF NOT EXISTS idx_review_queue_position ON review_queue(tutorial_id, position);
-`);
+`;
+
+// Bring a database up to the current schema: migrate one an earlier version made, then create
+// any tables it lacks. It runs on the project's database at startup, and on an archived run's
+// database when it's read or restored, since an archive keeps the schema of the version that
+// made it.
+function prepareSchema(conn: SqliteAdapter): void {
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS schema_version (
+      version INTEGER NOT NULL
+    )
+  `);
+  const versionRow = conn.prepare('SELECT version FROM schema_version LIMIT 1').get() as { version: number } | undefined;
+  const currentVersion = versionRow?.version ?? 0;
+  const tableExists = (table: string): boolean =>
+    !!conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  const columnExists = (table: string, column: string): boolean =>
+    (conn.pragma(`table_info(${table})`) as { name: string }[]).some(col => col.name === column);
+
+  if (currentVersion < CURRENT_SCHEMA_VERSION) {
+    conn.transaction(() => {
+      // Migration 0 -> 1: baseline schema (v0.1.0)
+      // No changes needed — this just sets the initial version marker.
+      // All v0.1.0 databases are created with the full schema.
+
+      // Migration 1 -> 2: the section pointer within the current lesson. A new database has no
+      // progress table yet; SCHEMA, applied after the migrations, creates it with the column.
+      if (currentVersion < 2 && tableExists('progress') && !columnExists('progress', 'current_section')) {
+        conn.exec(`ALTER TABLE progress ADD COLUMN ${CURRENT_SECTION_COLUMN}`);
+      }
+
+      // Migration 2 -> 3: the final score, frozen when the tutorial is completed.
+      if (currentVersion < 3 && tableExists('tutorials') && !columnExists('tutorials', 'final_score')) {
+        conn.exec('ALTER TABLE tutorials ADD COLUMN final_score TEXT');
+      }
+
+      // Migration 3 -> 4: the review queue holds concepts, not lessons. Each queued lesson becomes
+      // its review items, in the same queue order. SQLite can't change a UNIQUE constraint in
+      // place, so the table is rebuilt.
+      if (currentVersion < 4 && tableExists('review_queue') && !columnExists('review_queue', 'concept_id')) {
+        const queued = conn.prepare('SELECT tutorial_id, lesson_id, added_at FROM review_queue ORDER BY position').all() as
+          { tutorial_id: number; lesson_id: number; added_at: string }[];
+        conn.exec(`ALTER TABLE review_queue RENAME TO review_queue_v3; CREATE TABLE review_queue (${REVIEW_QUEUE_COLUMNS});`);
+        const insert = conn.prepare('INSERT INTO review_queue (tutorial_id, lesson_id, concept_id, position, added_at) VALUES (?, ?, ?, ?, ?)');
+        let position = 0;
+        for (const row of queued) {
+          for (const conceptId of reviewItemsFor(row.lesson_id, conn)) insert.run(row.tutorial_id, row.lesson_id, conceptId, ++position, row.added_at);
+        }
+        conn.exec('DROP TABLE review_queue_v3');
+      }
+
+      // Migration 4 -> 5: interview_progress, a new table, which SCHEMA creates.
+
+      if (versionRow) {
+        conn.prepare('UPDATE schema_version SET version = ?').run(CURRENT_SCHEMA_VERSION);
+      } else {
+        conn.prepare('INSERT INTO schema_version (version) VALUES (?)').run(CURRENT_SCHEMA_VERSION);
+      }
+    })();
+  }
+
+  conn.exec(SCHEMA);
+}
+
+prepareSchema(db);
 
 // Types
 export interface Preferences {
@@ -812,6 +830,76 @@ function isChapterComplete(chapterId: number): boolean {
 function isPartComplete(partId: number): boolean {
   const chapters = db.prepare('SELECT id FROM chapters WHERE part_id = ?').all(partId) as { id: number }[];
   return chapters.length > 0 && chapters.every(c => isChapterComplete(c.id));
+}
+
+// An archived run, summarized from its copy of the database.
+export interface ArchivedRun {
+  name: string;
+  archived_on: string;
+  status: 'not_started' | 'in_progress' | 'completed';
+  lessons_cleared: number;
+  total_lessons: number;
+  position: { part: number; chapter: number; lesson: number } | null;
+  rank: Rank | null;
+}
+
+// The project a run's files are in: the data directory's parent, as `multivac` sets it up.
+// Anywhere else, the learner's files aren't known to be where archiving would move them from.
+function projectDirForArchive(): string {
+  if (basename(DATA_DIR!) !== '.multivac') {
+    throw new Error(`The data directory isn't a project's .multivac folder, so there's no project to archive: ${DATA_DIR}`);
+  }
+  return dirname(DATA_DIR!);
+}
+
+// The files a run produces in the project: the learner's exercises and book, any completion
+// certificate, and the capstone's test config.
+function runFilesIn(projectDir: string): string[] {
+  const certificates = readdirSync(projectDir).filter(entry => entry.endsWith('-certificate.txt'));
+  return ['exercises', 'book', '.capstone', ...certificates].filter(entry => existsSync(join(projectDir, entry)));
+}
+
+// Put the run in progress into archive/{date}-{topic}/ in the project, laid out the way the
+// project is: a copy of the database and of the .multivac files that describe the tutorial, then
+// the run's files, moved. A second archive on the same day gets a numbered suffix.
+function archiveCurrentRun(projectDir: string): { archive: string; moved: string[] } {
+  const tutorial = db.prepare('SELECT name FROM tutorials WHERE id = ?').get(getTutorialId()) as { name: string };
+  const topic = tutorial.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tutorial';
+  // The learner's own date, not UTC's, which can already be tomorrow.
+  const now = new Date();
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  const stem = `${date}-${topic}`;
+  let name = stem;
+  for (let n = 2; existsSync(join(projectDir, 'archive', name)); n++) name = `${stem}-${n}`;
+  const archiveDir = join(projectDir, 'archive', name);
+
+  mkdirSync(join(archiveDir, '.multivac'), { recursive: true });
+  db.saveCopy(join(archiveDir, '.multivac', 'learning.db'));
+  for (const file of ['curriculum.md', 'current-info.md']) {
+    if (existsSync(join(DATA_DIR!, file))) copyFileSync(join(DATA_DIR!, file), join(archiveDir, '.multivac', file));
+  }
+  const moved = runFilesIn(projectDir);
+  for (const entry of moved) renameSync(join(projectDir, entry), join(archiveDir, entry));
+  return { archive: `archive/${name}`, moved };
+}
+
+// Where a run stands, read from its database.
+function summarizeRun(conn: SqliteAdapter): Omit<ArchivedRun, 'name' | 'archived_on'> {
+  const tutorial = conn.prepare('SELECT id, final_score FROM tutorials LIMIT 1').get() as { id: number; final_score: string | null } | undefined;
+  if (!tutorial) throw new Error('The archived run has no tutorial in its database.');
+  const progress = conn.prepare('SELECT current_lesson_id, status FROM progress WHERE tutorial_id = ?').get(tutorial.id) as
+    { current_lesson_id: number | null; status: ArchivedRun['status'] } | undefined;
+  const counts = conn.prepare(`
+    SELECT COUNT(*) AS total, SUM(l.completed) AS cleared FROM lessons l
+    JOIN chapters c ON l.chapter_id = c.id JOIN parts p ON c.part_id = p.id WHERE p.tutorial_id = ?
+  `).get(tutorial.id) as { total: number; cleared: number | null };
+  const status = progress?.status ?? 'not_started';
+  const position = status === 'completed' || !progress?.current_lesson_id ? null : (conn.prepare(`
+    SELECT p.sort_order AS part, c.sort_order AS chapter, l.sort_order AS lesson FROM lessons l
+    JOIN chapters c ON l.chapter_id = c.id JOIN parts p ON c.part_id = p.id WHERE l.id = ?
+  `).get(progress.current_lesson_id) as { part: number; chapter: number; lesson: number } | undefined) ?? null;
+  const rank = status === 'completed' && tutorial.final_score ? (JSON.parse(tutorial.final_score) as Score).rank : null;
+  return { status, lessons_cleared: counts.cleared ?? 0, total_lessons: counts.total, position, rank };
 }
 
 // Database operations
@@ -1767,46 +1855,90 @@ export const database = {
     }
   },
 
-  // Start the tutorial over, keeping a copy of the run so far. Everything the run produced moves
-  // into archive/{date}-{topic}/ in the project, laid out the way the project is: a copy of the
-  // database and the .multivac files that describe the tutorial, then the learner's exercises,
-  // book, certificate, and capstone config, moved. Progress is reset last, so a failure partway
-  // leaves the run as it was.
+  // Start the tutorial over, keeping a copy of the run so far in archive/ (see archiveCurrentRun).
+  // Progress is reset last, so a failure partway leaves the run as it was.
   restartTutorial(): { archive: string; moved: string[] } | null {
-    const tutorialId = getTutorialId();
-    if (!tutorialId) return null;
-    // The project is the data directory's parent, as `multivac` sets it up. Anywhere else, the
-    // learner's files aren't known to be where this would move them from.
-    if (basename(DATA_DIR!) !== '.multivac') {
-      throw new Error(`The data directory isn't a project's .multivac folder, so there's no project to archive: ${DATA_DIR}`);
-    }
-    const projectDir = dirname(DATA_DIR!);
-    const tutorial = db.prepare('SELECT name FROM tutorials WHERE id = ?').get(tutorialId) as { name: string };
-    const topic = tutorial.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tutorial';
-    // The learner's own date, not UTC's, which can already be tomorrow.
-    const now = new Date();
-    const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-    const stem = `${date}-${topic}`;
-    let name = stem;
-    for (let n = 2; existsSync(join(projectDir, 'archive', name)); n++) name = `${stem}-${n}`;
-    const archiveDir = join(projectDir, 'archive', name);
-
-    mkdirSync(join(archiveDir, '.multivac'), { recursive: true });
-    db.saveCopy(join(archiveDir, '.multivac', 'learning.db'));
-    for (const file of ['curriculum.md', 'current-info.md']) {
-      if (existsSync(join(DATA_DIR!, file))) copyFileSync(join(DATA_DIR!, file), join(archiveDir, '.multivac', file));
-    }
-
-    const certificates = readdirSync(projectDir).filter(entry => entry.endsWith('-certificate.txt'));
-    const moved: string[] = [];
-    for (const entry of ['exercises', 'book', '.capstone', ...certificates]) {
-      if (!existsSync(join(projectDir, entry))) continue;
-      renameSync(join(projectDir, entry), join(archiveDir, entry));
-      moved.push(entry);
-    }
-
+    if (!getTutorialId()) return null;
+    const result = archiveCurrentRun(projectDirForArchive());
     this.resetProgress();
-    return { archive: `archive/${name}`, moved };
+    return result;
+  },
+
+  // The runs in the project's archive/ folder, newest first, each summarized from its copy of the
+  // database: where it stood, how much of it was cleared, and, once completed, its rank.
+  listArchives(): ArchivedRun[] {
+    const archiveRoot = join(projectDirForArchive(), 'archive');
+    if (!existsSync(archiveRoot)) return [];
+    const names = readdirSync(archiveRoot)
+      .filter(name => existsSync(join(archiveRoot, name, '.multivac', 'learning.db')))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    const runs: ArchivedRun[] = [];
+    for (const name of names) {
+      const archived = SqliteAdapter.openInMemory(join(archiveRoot, name, '.multivac', 'learning.db'));
+      prepareSchema(archived);
+      runs.push({ name, archived_on: name.slice(0, 10), ...summarizeRun(archived) });
+    }
+    return runs;
+  },
+
+  // Switch to an archived run. The run in progress is archived first, the way restarting archives
+  // it, unless it's brand new (not started, with no files), which holds nothing to keep. Then the
+  // chosen run's files move back into the project, its database replaces the current one, and its
+  // emptied archive folder is removed. Its database is opened and migrated, and every file's place
+  // in the project checked, before anything moves; a move that fails puts everything back.
+  restoreArchive(name: string): { restored: ArchivedRun; archive: string | null } {
+    const projectDir = projectDirForArchive();
+    const archiveRoot = join(projectDir, 'archive');
+    const chosenDir = join(archiveRoot, name);
+    if (!name || name !== basename(name) || name.startsWith('.') || !existsSync(join(chosenDir, '.multivac', 'learning.db'))) {
+      throw new Error(`There's no archived run named "${name}" in archive/.`);
+    }
+    const incoming = SqliteAdapter.openInMemory(join(chosenDir, '.multivac', 'learning.db'));
+    prepareSchema(incoming);
+    const restored = { name, archived_on: name.slice(0, 10), ...summarizeRun(incoming) };
+
+    const tutorialId = getTutorialId();
+    const status = tutorialId
+      ? (db.prepare('SELECT status FROM progress WHERE tutorial_id = ?').get(tutorialId) as { status: string } | undefined)?.status
+      : undefined;
+    const brandNew = (!status || status === 'not_started') && runFilesIn(projectDir).length === 0;
+    const archiving = Boolean(tutorialId) && !brandNew;
+
+    // Every file coming back needs a free place in the project. The run in progress frees its own
+    // files' places when it's archived; anything else already there stops the restore before it
+    // starts.
+    const entries = readdirSync(chosenDir).filter(entry => entry !== '.multivac');
+    const freed = archiving ? runFilesIn(projectDir) : [];
+    const taken = entries.filter(entry => existsSync(join(projectDir, entry)) && !freed.includes(entry));
+    if (taken.length > 0) {
+      throw new Error(`The project already has ${taken.join(', ')}, so the archived run's files can't move back. Nothing was restored.`);
+    }
+
+    const current = archiving ? archiveCurrentRun(projectDir) : null;
+    const movedBack: string[] = [];
+    try {
+      for (const entry of entries) {
+        renameSync(join(chosenDir, entry), join(projectDir, entry));
+        movedBack.push(entry);
+      }
+    } catch (error) {
+      // Put everything back where it was: the chosen run's files into its archive, and the run in
+      // progress's files out of the archive just made for it.
+      for (const entry of movedBack) renameSync(join(projectDir, entry), join(chosenDir, entry));
+      if (current) {
+        for (const entry of current.moved) renameSync(join(projectDir, current.archive, entry), join(projectDir, entry));
+        rmSync(join(projectDir, current.archive), { recursive: true, force: true });
+      }
+      throw error;
+    }
+    const archive = current?.archive ?? null;
+
+    for (const file of ['curriculum.md', 'current-info.md']) {
+      if (existsSync(join(chosenDir, '.multivac', file))) copyFileSync(join(chosenDir, '.multivac', file), join(DATA_DIR!, file));
+    }
+    db.replaceWith(incoming);
+    rmSync(chosenDir, { recursive: true, force: true });
+    return { restored, archive };
   },
 
   // Reset all progress while keeping the curriculum structure

@@ -413,6 +413,28 @@ async function listTools(): Promise<ListToolsResult> {
           properties: {},
         },
       },
+      {
+        name: 'list_archives',
+        description: "List the earlier runs of this tutorial kept in the project's archive/ folder, newest first. Each has its name (pass it to restore_archive), the date it was archived, and where it stood, read from its copy of the progress data: status, lessons_cleared of total_lessons, position (part/chapter/lesson, or null once completed), and rank once completed. Empty when nothing is archived.",
+        inputSchema: {
+          type: 'object',
+          properties: {},
+        },
+      },
+      {
+        name: 'restore_archive',
+        description: "Switch to an archived run of this tutorial. The run in progress is archived first, as restarting does, unless it's brand new (not started, with no files). Then the chosen run's exercises, book, certificate, and capstone files move back into the project, its progress replaces the current progress, and its emptied archive folder is removed. Returns the restored run's summary, and archive: where the run in progress went, or null if it was brand new. Nothing changes if the chosen run's data can't be read or its files can't move back.",
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'The archived run to restore, as list_archives names it',
+            },
+          },
+          required: ['name'],
+        },
+      },
     ],
   };
 }
@@ -613,6 +635,18 @@ async function callTool(request: CallToolRequest) {
             : 'Incorrect. Concept moved to the end of the queue for later review.',
           ...result,
         });
+      }
+
+      case 'list_archives': {
+        const runs = database.listArchives();
+        return jsonResponse({ success: true, count: runs.length, runs });
+      }
+
+      case 'restore_archive': {
+        const { name } = args as { name: string };
+        const result = database.restoreArchive(name);
+        const message = `Restored ${result.restored.name}.` + (result.archive ? ` The run in progress was archived to ${result.archive}.` : '');
+        return jsonResponse({ success: true, message, ...result });
       }
 
       case 'restart_tutorial': {
