@@ -1,6 +1,6 @@
 import initSqlJs from 'sql.js';
-import { join } from 'path';
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import { basename, dirname, join } from 'path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 
 // ---------------------------------------------------------------------------
 // SQLite adapter — wraps sql.js (WASM) with a better-sqlite3-compatible API
@@ -26,6 +26,11 @@ class SqliteAdapter {
       return new SqliteAdapter(new SQL.Database(buffer), dbPath);
     }
     return new SqliteAdapter(new SQL.Database(), dbPath);
+  }
+
+  // Write a copy of the database as it stands to another file.
+  saveCopy(path: string): void {
+    writeFileSync(path, Buffer.from(this.db.export()));
   }
 
   private save(): void {
@@ -1760,6 +1765,48 @@ export const database = {
 
       return { removed: false, new_position: newPosition };
     }
+  },
+
+  // Start the tutorial over, keeping a copy of the run so far. Everything the run produced moves
+  // into archive/{date}-{topic}/ in the project, laid out the way the project is: a copy of the
+  // database and the .multivac files that describe the tutorial, then the learner's exercises,
+  // book, certificate, and capstone config, moved. Progress is reset last, so a failure partway
+  // leaves the run as it was.
+  restartTutorial(): { archive: string; moved: string[] } | null {
+    const tutorialId = getTutorialId();
+    if (!tutorialId) return null;
+    // The project is the data directory's parent, as `multivac` sets it up. Anywhere else, the
+    // learner's files aren't known to be where this would move them from.
+    if (basename(DATA_DIR!) !== '.multivac') {
+      throw new Error(`The data directory isn't a project's .multivac folder, so there's no project to archive: ${DATA_DIR}`);
+    }
+    const projectDir = dirname(DATA_DIR!);
+    const tutorial = db.prepare('SELECT name FROM tutorials WHERE id = ?').get(tutorialId) as { name: string };
+    const topic = tutorial.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tutorial';
+    // The learner's own date, not UTC's, which can already be tomorrow.
+    const now = new Date();
+    const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    const stem = `${date}-${topic}`;
+    let name = stem;
+    for (let n = 2; existsSync(join(projectDir, 'archive', name)); n++) name = `${stem}-${n}`;
+    const archiveDir = join(projectDir, 'archive', name);
+
+    mkdirSync(join(archiveDir, '.multivac'), { recursive: true });
+    db.saveCopy(join(archiveDir, '.multivac', 'learning.db'));
+    for (const file of ['curriculum.md', 'current-info.md']) {
+      if (existsSync(join(DATA_DIR!, file))) copyFileSync(join(DATA_DIR!, file), join(archiveDir, '.multivac', file));
+    }
+
+    const certificates = readdirSync(projectDir).filter(entry => entry.endsWith('-certificate.txt'));
+    const moved: string[] = [];
+    for (const entry of ['exercises', 'book', '.capstone', ...certificates]) {
+      if (!existsSync(join(projectDir, entry))) continue;
+      renameSync(join(projectDir, entry), join(archiveDir, entry));
+      moved.push(entry);
+    }
+
+    this.resetProgress();
+    return { archive: `archive/${name}`, moved };
   },
 
   // Reset all progress while keeping the curriculum structure

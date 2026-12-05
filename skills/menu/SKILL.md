@@ -147,7 +147,7 @@ Use `AskUserQuestion` to ask: "How would you like to restart?"
 
 **Options:**
 
-1. **Restart this curriculum** — "Reset your progress but keep the same lesson structure"
+1. **Restart this curriculum** — "Start these lessons over; your run so far is archived"
 2. **New game** — "Start a new topic in a separate project"
 3. **Cancel** — "Go back without changing anything"
 
@@ -155,8 +155,9 @@ Use `AskUserQuestion` to ask: "How would you like to restart?"
 
 **If "Restart this curriculum":**
 
-- Call `reset_progress` from the MCP server
-- Tell the user: "Progress reset. For a fresh learning experience, run `/clear` to reset the conversation context, then `/tutorial` to begin."
+- Call `restart_tutorial`. It moves this run's exercises, book, certificate, and capstone files into the project's `archive/` folder, with a copy of its progress, and resets progress on the same lessons.
+- Tell the user: "Your run so far is archived in `{archive}/`, and your progress is reset. For a fresh start, run `/clear` to reset the conversation context, then `/tutorial` to begin." — `{archive}` is the path it returns.
+- If it reports an error, tell the user the restart didn't happen, and why. Progress resets only after everything is archived, so their progress is unchanged.
 - End the skill (do not auto-start the tutorial)
 
 **If "New game":**

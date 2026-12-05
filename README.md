@@ -249,7 +249,7 @@ This project demonstrates Claude Code's extensibility:
 | `log_capstone_result`  | Record capstone result (done/skipped)    |
 | `get_review_queue`     | Get concepts waiting for review          |
 | `log_review_result`    | Mark review correct/incorrect            |
-| `reset_progress`       | Reset progress while keeping curriculum  |
+| `restart_tutorial`     | Archive this run and start the same curriculum over |
 
 ## Requirements
 
