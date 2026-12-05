@@ -406,8 +406,8 @@ async function listTools(): Promise<ListToolsResult> {
         },
       },
       {
-        name: 'reset_progress',
-        description: 'Reset all progress while keeping the curriculum structure. Clears completion status, review queue, and all results (quiz, interview, capstone). Use this when the user wants to restart the same tutorial from the beginning.',
+        name: 'restart_tutorial',
+        description: "Start the same tutorial over from the beginning, keeping the run so far in the project's archive/ folder. A copy of the progress data goes to archive/{date}-{topic}/, and the learner's exercises/, book/, completion certificate, and .capstone move there; then all progress resets (completion, review queue, and every quiz, interview, and capstone result) while the curriculum stays. Returns the archive's path and what was moved. Use it when the learner chooses to restart this curriculum.",
         inputSchema: {
           type: 'object',
           properties: {},
@@ -615,10 +615,10 @@ async function callTool(request: CallToolRequest) {
         });
       }
 
-      case 'reset_progress': {
-        const success = database.resetProgress();
-        if (!success) return noTutorialError();
-        return jsonResponse({ success: true, message: 'Progress reset. Tutorial is ready to start from the beginning.' });
+      case 'restart_tutorial': {
+        const result = database.restartTutorial();
+        if (!result) return noTutorialError();
+        return jsonResponse({ success: true, message: `Run archived to ${result.archive}. Progress reset; the tutorial starts from the beginning.`, ...result });
       }
 
       default:

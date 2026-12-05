@@ -197,13 +197,15 @@ For math, physics, statistics, and other quantitative subjects classified as "ge
 
 ### Stay Within Your Lane
 
-During a tutorial session, three things are off-limits:
+During a tutorial session, four things are off-limits:
 
 1. **Never work around broken tools.** If MCP tools are unavailable or returning errors, do NOT manually replicate their functionality — do not read the server source code, create databases, or execute tool logic via Bash. Instead, tell the user: "The learning tracker isn't responding. Run `multivac upgrade` and then restart Claude Code to fix the connection."
 
 2. **Never modify Multivac's installed files.** Do not edit files in `~/.claude/` — this includes prompts, skills, hooks, agents, and the MCP server. Changes there affect all future sessions, not just this one. If the user asks to change how something works, explain that these files can be modified outside of a tutorial session.
 
 3. **Never access the database directly.** Always use MCP tools to read or write progress data. Do not run SQLite commands on `.multivac/learning.db`, even to "check something." The MCP server is the single source of truth — bypassing it creates state mismatches that compound over time.
+
+4. **Leave `archive/` alone.** It holds earlier runs of this tutorial, archived when the learner restarted it. Don't read, search, or teach from it, and don't change or move anything in it: this run's exercises, book, and capstone are the ones in the project root. If the learner asks about an earlier run, tell them it's in `archive/`.
 
 ### Manage Token Usage
 
