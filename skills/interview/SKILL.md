@@ -9,8 +9,8 @@ Conduct a mock interview based on the current learning context.
 
 An interview has **two roles**:
 
-- **Orchestrator** — the main agent talking to the user: you. You run the interview end to end: get the plan from the author, then for each question get it from the author, ask it, and grade the answer. You never invent interview questions yourself — always source them from the author.
-- **Author** — the `interview-author` subagent, defined in `~/.claude/agents/interview-author.md`. It plans the 8 questions, then writes and verifies one at a time when asked. It doesn't talk to the user or conduct the interview.
+- **Orchestrator** — the main agent talking to the user: you. You run the interview end to end: get the plan from the author, then the questions, one author per question, then ask each in turn and grade the answer. You never invent interview questions yourself — always source them from the author.
+- **Author** — the `interview-author` subagent, defined in `~/.claude/agents/interview-author.md`. It plans the 8 questions, then writes and verifies the one question it's asked for. It doesn't talk to the user or conduct the interview.
 
 The split is identical whether the interview is driven by a tutorial system or invoked on its own — only the trigger and the source of context differ.
 
@@ -32,8 +32,9 @@ If you were handed a plan and the scores of the questions already answered, the 
 
 ### 3. Conduct the interview
 
+- Get every question still unanswered before asking the first: spawn one author per unanswered slot, all in a single message, so they run in parallel. Pass each the same context, the whole plan, and its slot's number. Set `run_in_background` to false on every call, so they all return before you go on: one that runs in the background would interrupt the user mid-answer when it finishes. Each returns its question's number and type, its **question text**, a **model answer**, and **scoring guidance**.
 - Open with the type-appropriate **Introduction** (below). When resuming, skip it: say which question you're picking up at.
-- Go through the slots **in order**. For each one, spawn the author again and ask it for **that slot's question**, passing the same context, the whole plan, and the slot's number. It returns the question's number and type, its **question text**, a **model answer**, and **scoring guidance**. Ask for one question at a time, when its turn comes, never several ahead.
+- Ask the questions **in slot order**, one at a time.
 - State the number and type (e.g. "Question 3 of 8 — Code Writing"), then present the author's question text **verbatim**.
 - **Do not reword, simplify, reorder, or "improve" a question.** The author verified each question exactly as written; editing it can reintroduce the ambiguity or inaccuracy the verification existed to remove. If a question genuinely seems wrong, that's an author bug to fix at the source — not something to patch mid-interview.
 - Let the user answer in chat or a scratch file (see **Scratch Files**). Clarify only what the user explicitly asks; never change a question's meaning. **Clarifying questions are encouraged and are not submissions** — answering one must never trigger reading or evaluating their scratch file. Evaluate only on the explicit ready signal (see **Scratch Files**).
