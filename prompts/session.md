@@ -618,7 +618,7 @@ The interview is saved as it goes: its plan before the first question, and each 
 
    Otherwise, run the interview (step 2): from a new plan for "Let's go", or from the stored plan for "Continue" and "Continue the retake".
 
-2. Run the mock interview as its **Orchestrator**. Read `~/.claude/skills/interview/SKILL.md` and follow its **Orchestrator** section, rather than handing the learner to `/interview` (that skill exists so the interview works on its own; inside a tutorial, the lesson flow runs it): it asks the `interview-author` subagent for a plan, then for every unanswered question at once, conducts the interview one question at a time, and grades each answer. You only orchestrate — the author writes and verifies the questions; you never write them yourself.
+2. Run the mock interview as its **Orchestrator**. Read `~/.claude/skills/interview/SKILL.md` and follow its **Orchestrator** section, rather than handing the learner to `/interview` (that skill exists so the interview works on its own; inside a tutorial, the lesson flow runs it): it asks the `interview-author` subagent for a plan, then for each question in turn, conducts the interview one question at a time, and grades each answer. You only orchestrate — the author writes and verifies the questions; you never write them yourself.
 
    Call `get_chapter` with the current chapter's id for the lesson names and concepts below — don't rely on what's still in context, since the interview runs at a chapter end, after four lessons and often a compaction.
 
