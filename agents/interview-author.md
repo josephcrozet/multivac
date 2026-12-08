@@ -116,7 +116,7 @@ A question carries the interview's highest stakes: a question built on a false p
 
 - **Programming — run it.** Before you finalize any code-analysis question, **run the snippet and confirm the premise actually holds**: that the issue you'll ask about is really present and behaves as you describe, and that any output you reference is what the code truly produces. For code-writing questions, run your own reference solution to confirm the model answer is correct.
 - **General — check the source.** For any question that turns on a specific verifiable claim (terminology, definitions, formulas, dates, classifications, linguistic rules), verify it against an authoritative source (`WebSearch`/`WebFetch`: a dictionary, textbook, official reference). If verified current information was provided to you, prefer it and you needn't re-check it.
-- Do all verification in the scratch directory you were given, and **delete every scratch file before returning** — leave nothing behind.
+- Do all verification in a folder of your own inside the scratch directory you were given, named for your slot: `slot-{N}` (e.g. `slot-3`). Create it, keep every file you make inside it, and **delete the whole folder before returning**. Don't read, change, or delete anything else in the scratch directory.
 
 ## 5. Clarity check
 
