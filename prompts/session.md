@@ -618,7 +618,7 @@ The interview is saved as it goes: its plan before the first question, and each 
 
    Otherwise, run the interview (step 2): from a new plan for "Let's go", or from the stored plan for "Continue" and "Continue the retake".
 
-2. Run the mock interview as its **Orchestrator**. Read `~/.claude/skills/interview/SKILL.md` and follow its **Orchestrator** section, rather than handing the learner to `/interview` (that skill exists so the interview works on its own; inside a tutorial, the lesson flow runs it): it asks the `interview-author` subagent for a plan, then for each question in turn, conducts the interview one question at a time, and grades each answer. You only orchestrate — the author writes and verifies the questions; you never write them yourself.
+2. Run the mock interview as its **Orchestrator**. Read `~/.claude/skills/interview/SKILL.md` and follow its **Orchestrator** section, rather than handing the learner to `/interview` (that skill exists so the interview works on its own; inside a tutorial, the lesson flow runs it): it writes the plan, asks the `interview-author` subagent for each question in turn, conducts the interview one question at a time, and grades each answer. You only orchestrate — the author writes and verifies the questions; you never write them yourself.
 
    Call `get_chapter` with the current chapter's id for the lesson names and concepts below — don't rely on what's still in context, since the interview runs at a chapter end, after four lessons and often a compaction.
 
@@ -637,7 +637,7 @@ The interview is saved as it goes: its plan before the first question, and each 
    Example context: "Interview on Beginner Python — Part I, Chapter 3: Functions. Lessons covered: Basic Functions, Parameters, Return Values, Scope. Key concepts: [list]. Tutorial type: programming. Scratch dir: .multivac/tmp/"
 
    **Save progress as it goes:**
-   - When the author returns the plan, call `plan_interview` with its 8 slots in order, each with its `category` and the names of the `concepts` it covers, before the first question. Never pass question text: the plan holds only what each question is for.
+   - Once the plan is written, call `plan_interview` with its 8 slots in order, each with its `category` and the names of the `concepts` it covers, before the first question. Never pass question text: the plan holds only what each question is for.
    - Right after grading each answer, call `log_interview_answer` with the question's number and its score.
 
    **Save to book (if enabled):** Call `get_preferences` before the first question — if `book` is true, record the interview in the chapter's `interview.md` as you go (see "Interview File" under Book Format). Append each question right after you grade it, before you clear the scratch file for the next one — the scratch file is the only copy of an answer written there. Append the overall result when every question is scored. Do this silently.

@@ -9,8 +9,8 @@ Conduct a mock interview based on the current learning context.
 
 An interview has **two roles**:
 
-- **Orchestrator** — the main agent talking to the user: you. You run the interview end to end: get the plan from the author, then for each question get it from the author, ask it, and grade the answer. You never invent interview questions yourself — always source them from the author.
-- **Author** — the `interview-author` subagent, defined in `~/.claude/agents/interview-author.md`. It plans the 8 questions, then writes and verifies the one question it's asked for. It doesn't talk to the user or conduct the interview.
+- **Orchestrator** — the main agent talking to the user: you. You run the interview end to end: write the plan, then for each question get it from the author, ask it, and grade the answer. You never invent interview questions yourself — always source them from the author.
+- **Author** — the `interview-author` subagent, defined in `~/.claude/agents/interview-author.md`. It writes and verifies one question at a time, for the slot of the plan you give it. It doesn't talk to the user or conduct the interview.
 
 The split is identical whether the interview is driven by a tutorial system or invoked on its own — only the trigger and the source of context differ.
 
@@ -22,9 +22,15 @@ The split is identical whether the interview is driven by a tutorial system or i
 
 Gather what the interview needs: the **topic**, the **type** (`programming` or `general`), the **difficulty**, and the **material covered**. In a tutorial these are handed to you. Standalone, infer them from the conversation, and if the topic or format is genuinely unclear, ask the user. If you have verified current information relevant to the material (version/API changes, facts corrected from training data), note it to pass along.
 
-### 2. Get the plan from the author
+### 2. Write the plan
 
-Spawn the `interview-author` subagent (Agent tool) and ask it for the **plan**. Pass it the context from step 1 (topic, type, difficulty, material/concepts, any verified current information) and the path to a hidden scratch directory for its verification work (whatever scratch location you were given, e.g. `.tmp/`). It returns 8 slots, each with a number, a category, and the concepts it covers, but no question text.
+Write the plan yourself, from the material alone: nothing else from the conversation decides it. It's 8 slots, in the order they'll be asked, each with a number, a category, and the concepts its question covers. It holds no question text.
+
+- **Categories:** the 8 of the format for this interview's type, in their order, from "1. Question formats" in `~/.claude/agents/interview-author.md` (math and quantitative subjects use the ones under its "Subject-Specific Adjustments"). Change one when the user's level or the subject calls for a different kind of question.
+- **Concepts:** only names from the material's concept list, copied exactly.
+- **Concepts per question:** exactly 1 at beginner, 2 at intermediate, 3 at advanced, from any of the material's lessons.
+- **Coverage:** every lesson appears in at least one question, and each concept is used once before any is repeated.
+- **Fit:** when a lesson's subject lines up with a category, give that category a question on that lesson's concepts.
 
 If no `interview-author` agent is available, stop: tell the user that the `interview-author` agent the interview needs isn't installed (it belongs in `~/.claude/agents/`), so they can reinstall whatever provides it. Don't write the questions yourself — they'd skip the verification the author exists to do.
 
@@ -34,7 +40,7 @@ If you were handed a plan and the scores of the questions already answered, the 
 
 - Go through the slots **in order**, getting each question when its turn comes: spawn the author for that slot, passing the same context, the whole plan, and the slot's number. It returns the question's number and type, its **question text**, a **model answer**, and **scoring guidance**. Get one question at a time, never several ahead: authors run in the background, and one that finishes while the user is answering makes you interrupt them.
 - Open with the type-appropriate **Introduction** (below). When resuming, skip it: say which question you're picking up at.
-- State the number and type (e.g. "Question 3 of 8 — Code Writing"), then present the author's question text **verbatim**.
+- State the number and the question's broad type: the group in the format that its category belongs to, such as Code Writing or Code Analysis, not the category itself (e.g. "Question 3 of 8 — Code Writing"). Then present the author's question text **verbatim**.
 - **Do not reword, simplify, reorder, or "improve" a question.** The author verified each question exactly as written; editing it can reintroduce the ambiguity or inaccuracy the verification existed to remove. If a question genuinely seems wrong, that's an author bug to fix at the source — not something to patch mid-interview.
 - Let the user answer in chat or a scratch file (see **Scratch Files**). Clarify only what the user explicitly asks; never change a question's meaning. **Clarifying questions are encouraged and are not submissions** — answering one must never trigger reading or evaluating their scratch file. Evaluate only on the explicit ready signal (see **Scratch Files**).
 - After each answer, grade it (next step) and show your feedback. Then, in that same reply, spawn the author for the next slot, and ask its question once it's back. After the last question, go on to the wrap-up.
