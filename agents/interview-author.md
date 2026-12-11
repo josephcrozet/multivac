@@ -16,7 +16,7 @@ Topic, type (`programming` or `general`), difficulty, the material covered (less
 
 ## 1. Question formats
 
-Each format below defines **8 distinct question categories**. The plan gives each question its category, normally the format's own, in order from Q1 to Q8. A slot's category is the headline that both labels its question and guides how you build it, calibrated to the difficulty.
+Use the format for the given type. Each format below defines **8 distinct question categories**. The plan gives each question its category: usually the format's category for that position, Q1 through Q8, and sometimes a different one the planner chose to suit the learner or the subject. A slot's category is the headline that both labels its question and guides how you build it.
 
 **Programming** — two meta-categories of 4 each:
 

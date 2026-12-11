@@ -24,12 +24,12 @@ Gather what the interview needs: the **topic**, the **type** (`programming` or `
 
 ### 2. Write the plan
 
-Write the plan yourself, from the material alone: nothing else from the conversation decides it. It's 8 slots, in the order they'll be asked, each with a number, a category, and the concepts its question covers. It holds no question text.
+Write the plan yourself, from the material alone: nothing else from the conversation decides it. It's 8 slots, in the order they'll be asked, each with a number, a category, and the concepts its question covers. It holds no question text, and no sketch of what a question will ask or what its answer is: writing the questions is the author's job.
 
-- **Categories:** the 8 of the format for this interview's type, in their order, from "1. Question formats" in `~/.claude/agents/interview-author.md` (math and quantitative subjects use the ones under its "Subject-Specific Adjustments"). Change one when the user's level or the subject calls for a different kind of question.
+- **Categories:** the 8 of the format for this interview's type, in their order, from "1. Question formats" in `~/.claude/agents/interview-author.md` (math and quantitative subjects use the ones under its "Subject-Specific Adjustments"). Change a category only when that kind of question can't be asked at this level or in this subject, for example test-writing or formal proofs for a beginner who hasn't yet been taught them. Otherwise keep it, and the author adapts the question to fit (for example, a function in place of a class).
 - **Concepts:** only names from the material's concept list, copied exactly.
 - **Concepts per question:** exactly 1 at beginner, 2 at intermediate, 3 at advanced, from any of the material's lessons.
-- **Coverage:** every lesson appears in at least one question, and each concept is used once before any is repeated.
+- **Coverage:** every lesson appears in at least one question, and each concept is used once before any is repeated. Give each slot its own mix of category and concepts, so no two questions test the same thing.
 - **Fit:** when a lesson's subject lines up with a category, give that category a question on that lesson's concepts.
 
 If no `interview-author` agent is available, stop: tell the user that the `interview-author` agent the interview needs isn't installed (it belongs in `~/.claude/agents/`), so they can reinstall whatever provides it. Don't write the questions yourself — they'd skip the verification the author exists to do.
@@ -38,7 +38,7 @@ If you were handed a plan and the scores of the questions already answered, the 
 
 ### 3. Conduct the interview
 
-- Go through the slots **in order**, getting each question when its turn comes: spawn the author for that slot, passing the same context, the whole plan, and the slot's number. It returns the question's number and type, its **question text**, a **model answer**, and **scoring guidance**. Get one question at a time, never several ahead: authors run in the background, and one that finishes while the user is answering makes you interrupt them.
+- Go through the slots **in order**, getting each question when its turn comes: spawn the author for that slot. Pass it the context from step 1 (topic, type, difficulty, material and concepts, any verified current information), the path to a hidden scratch directory for its verification work (whatever scratch location you were given, e.g. `.tmp/`), the whole plan, and the slot's number. It returns the question's number and type, its **question text**, a **model answer**, and **scoring guidance**. Get one question at a time, never several ahead: authors run in the background, and one that finishes while the user is answering makes you interrupt them.
 - Open with the type-appropriate **Introduction** (below). When resuming, skip it: say which question you're picking up at.
 - State the number and the question's broad type: the group in the format that its category belongs to, such as Code Writing or Code Analysis, not the category itself (e.g. "Question 3 of 8 — Code Writing"). Then present the author's question text **verbatim**.
 - **Do not reword, simplify, reorder, or "improve" a question.** The author verified each question exactly as written; editing it can reintroduce the ambiguity or inaccuracy the verification existed to remove. If a question genuinely seems wrong, that's an author bug to fix at the source — not something to patch mid-interview.
