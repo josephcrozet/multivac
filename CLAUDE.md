@@ -144,6 +144,7 @@ The MCP server has a `node:test` suite at `mcp-servers/learning-tracker/tests/`,
 
 - `npm test` — run the suite once
 - `npm run test:watch` — re-run on file changes during development
+- `npm run typecheck` — type-check the tests along with the source (`tsconfig.test.json`). The build checks `src/` only, and `tsx` runs the tests without checking their types
 
 Tests gate `git push` via lefthook's pre-push hook and gate merges via GitHub Actions CI.
 

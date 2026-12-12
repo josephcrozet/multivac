@@ -1,0 +1,10 @@
+{
+  // Type-checks the tests along with the source. The build uses tsconfig.json, which covers
+  // src/ only, and the tests run through tsx, which strips types without checking them.
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*", "tests/**/*"],
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  }
+}
