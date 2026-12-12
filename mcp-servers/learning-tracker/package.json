@@ -24,6 +24,7 @@
     "postinstall": "lefthook install",
     "build": "tsc",
     "build:watch": "tsc --watch",
+    "typecheck": "tsc -p tsconfig.test.json",
     "start": "node dist/index.js",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:watch": "node --import tsx --test --watch tests/*.test.ts"
