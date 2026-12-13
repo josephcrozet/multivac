@@ -146,7 +146,7 @@ The MCP server has a `node:test` suite at `mcp-servers/learning-tracker/tests/`,
 - `npm run test:watch` — re-run on file changes during development
 - `npm run typecheck` — type-check the tests along with the source (`tsconfig.test.json`). The build checks `src/` only, and `tsx` runs the tests without checking their types
 
-Tests gate `git push` via lefthook's pre-push hook and gate merges via GitHub Actions CI.
+The build, the type-check, and the tests gate `git push` via lefthook's pre-push hook and gate merges via GitHub Actions CI.
 
 When adding a new test file, follow the existing pattern: one top-level `test()` that owns the lifecycle, with `await t.test()` subtests for sequential assertions. This avoids `node:test`'s default top-level concurrency, which would race against shared MCP server state.
 

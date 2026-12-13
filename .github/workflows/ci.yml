@@ -26,6 +26,9 @@ jobs:
       - name: Build
         working-directory: mcp-servers/learning-tracker
         run: npm run build
+      - name: Type-check
+        working-directory: mcp-servers/learning-tracker
+        run: npm run typecheck
       - name: Test
         working-directory: mcp-servers/learning-tracker
         run: npm test
