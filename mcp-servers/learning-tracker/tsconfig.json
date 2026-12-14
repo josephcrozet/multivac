@@ -3,6 +3,7 @@
   "exclude": ["dist"],
   "compilerOptions": {
     // Type Checking
+    "allowUnreachableCode": false,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
     "noUnusedLocals": true,
