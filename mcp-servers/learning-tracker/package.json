@@ -35,16 +35,16 @@
     "lefthook": false
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/sql.js": "^1.16.1",
-    "lefthook": "^2.3.2",
+    "lefthook": "^2.3.3",
     "only-allow": "^1.2.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "yaml": "^2.9.1"
   },
   "engines": {
