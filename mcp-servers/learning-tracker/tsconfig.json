@@ -25,8 +25,8 @@
     "verbatimModuleSyntax": true,
 
     // Language and Environment
-    "lib": ["ES2025"],
-    "target": "ES2025",
+    "lib": ["ES2026"],
+    "target": "ES2026",
 
     // Completeness
     "skipLibCheck": true
