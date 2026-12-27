@@ -57,6 +57,8 @@ At the end of each chapter, face an 8-question interview:
 
 Write your answers in a scratch file or directly in the chat. Scored 0-5 per question with detailed feedback.
 
+**If you use Claude Code's Manual permission mode:** a separate agent writes and checks each question, and an approval prompt could show you its answer. So that agent can save files and run simple file commands like `mkdir` and `rm` in your tutorial project without asking. You'll still be asked before it runs a script, and the prompt shows only the script's name. Opening the script would spoil the question. Multivac doesn't support the `dontAsk` mode, which refuses the multiple-choice questions it relies on.
+
 ### Capstone Projects
 
 Each part ends with a capstone project that synthesizes everything you learned in that part's 4 chapters.

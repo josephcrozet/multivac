@@ -41,6 +41,12 @@ test('the interview-author subagent is registered', async (t) => {
     const tools = String(fields!.tools ?? '').split(',').map((tool) => tool.trim());
     for (const tool of ['Bash', 'Read', 'Write', 'WebSearch']) assert.ok(tools.includes(tool), `missing ${tool}`);
   });
+
+  await t.test('it can save files without an approval prompt, but not run them', () => {
+    // An approval prompt for a file would show the learner the question's code. `auto` would also
+    // run scripts unasked for a learner who chose to approve them.
+    assert.equal(fields!.permissionMode, 'acceptEdits');
+  });
 });
 
 // The skills install.sh copies to ~/.claude/skills/.
