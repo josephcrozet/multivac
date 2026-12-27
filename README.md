@@ -57,6 +57,8 @@ At the end of each chapter, face an 8-question interview:
 
 Write your answers in a scratch file or directly in the chat. Scored 0-5 per question with detailed feedback.
 
+**Permissions:** to avoid spoiling answers, the agent that writes the questions can save files and run simple file commands (like `mkdir` and `rm`) in your tutorial project without asking. Anything else follows your Claude Code permission mode.
+
 ### Capstone Projects
 
 Each part ends with a capstone project that synthesizes everything you learned in that part's 4 chapters.
@@ -257,6 +259,8 @@ This project demonstrates Claude Code's extensibility:
 
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 - [Node.js](https://nodejs.org/) 26+
+
+Multivac doesn't support Claude Code's `dontAsk` permission mode.
 
 ## Any Topic
 
